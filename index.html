@@ -5,12 +5,12 @@
 <style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;background:#10122b;color:#fff;font:17px/1.5 -apple-system,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;padding:32px 22px;text-align:center}
 main{max-width:360px;width:100%}img{width:96px;border-radius:22px}h1{font-size:28px;margin:18px 0 6px}p{color:#c9cbea;margin:0 0 22px}
-button{display:block;width:100%;font:600 17px -apple-system,system-ui,sans-serif;color:#fff;background:#5b4bd6;border:0;border-radius:18px;padding:17px;margin-top:12px}button.quiet{background:#ffffff1f}
+button{display:block;width:100%;font:600 17px -apple-system,system-ui,sans-serif;color:#fff;background:#5b4bd6;border:0;border-radius:18px;padding:17px;margin-top:12px}button.go{background:#2c9c5a}button.stop{background:#c2434f}button.quiet{background:#ffffff1f}#state{font-size:15px;margin:10px 0 0}
 ol{text-align:left;padding-left:24px;color:#fff}li{margin:10px 0}[hidden]{display:none}#msg{color:#ffd9a0;min-height:26px;margin-top:16px}
 </style></head><body><main><img src="icon-180.png" alt=""><h1>Home Cam</h1>
 <section id="add" hidden><p>Add this page to your home screen first.</p><ol><li>Tap <b>Share</b> in Safari</li><li>Tap <b>Add to Home Screen</b></li><li>Open <b>Home Cam</b> from the new icon</li></ol></section>
 <section id="app" hidden><p>Alerts arrive anywhere. The live camera opens on home Wi-Fi only.</p>
-<button id="see">Open live camera</button><button id="on" class="quiet">Turn on alerts</button></section>
+<button id="see">Open live camera</button><button id="on" class="go">Start alerts</button><p id="state"></p><button id="finish" class="quiet" hidden>Finish on home Wi-Fi</button></section>
 <div id="msg" role="status"></div></main>
 <script>
 const CAM = 'http://galaxy-s8.home:8080/', KEY = 'BHiROYSOVaqJs1YL4Ka7ac1sPrJnJq-syEeIye84L7LGj8jtLjvNR4C-pGkcnhW6INAZJZls2Y9FKQWRTjMxKAM';
@@ -19,18 +19,43 @@ const can = 'serviceWorker' in navigator && 'PushManager' in window && 'Notifica
 $(can ? 'app' : 'add').hidden = false;
 if (can) navigator.serviceWorker.register('sw.js');
 $('see').onclick = () => { location.href = CAM; };
+let on = false;
+const current = async () => (await navigator.serviceWorker.ready).pushManager.getSubscription();
+function show(is, sure) {
+  on = is;
+  $('finish').hidden = !is || sure;
+  if (sure) $('msg').textContent = '';
+  $('on').className = is ? 'stop' : 'go';
+  $('on').textContent = is ? 'Stop alerts on this phone' : 'Start alerts on this phone';
+  $('state').textContent = is ? (sure ? 'This phone gets alerts.' : 'Not confirmed yet: no alert has arrived on this phone.') : 'This phone gets no alerts.';
+}
+// The service worker notes the address once an alert really arrived.
+async function refresh() {
+  const s = await current(), note = await caches.match('confirmed');
+  show(Boolean(s) && Notification.permission === 'granted', Boolean(s && note) && await note.text() === s.endpoint);
+}
+// Handed straight to the camera at home: the part after # is never sent to any website.
+const hand = s => { location.href = CAM + '#sub=' + btoa(JSON.stringify(s)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+if (can) { show(false); refresh(); navigator.serviceWorker.onmessage = refresh; $('finish').onclick = async () => hand(await current()); document.addEventListener('visibilitychange', () => document.hidden || refresh()); }
 $('on').onclick = async () => {
   try {
+    if (on) { // works anywhere: Apple tells the camera this phone has left
+      const s = await current();
+      if (s && !await s.unsubscribe()) throw new Error('please try again');
+      await caches.delete('home-cam');
+      show(false);
+      $('msg').textContent = 'Stopped. Start them again on home Wi-Fi.';
+      return;
+    }
     if (await Notification.requestPermission() !== 'granted') { $('msg').textContent = 'Alerts are blocked. Allow them in Settings, Notifications, Home Cam.'; return; }
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
     const same = sub && sub.options.applicationServerKey && String(new Uint8Array(sub.options.applicationServerKey)) === String(bytes(KEY));
     if (sub && !same) { await sub.unsubscribe(); sub = null; }
     sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(KEY) });
-    $('msg').textContent = 'Now finish on the camera page.';
-    // Handed straight to the camera at home: the part after # is never sent to any website.
-    location.href = CAM + '#sub=' + btoa(JSON.stringify(sub)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  } catch (e) { $('msg').textContent = 'Could not turn on alerts: ' + e.message; }
+    show(true, false);
+    $('msg').textContent = 'Finish on the camera page.';
+    hand(sub);
+  } catch (e) { $('msg').textContent = 'That did not work: ' + e.message; }
 };
-if (can && Notification.permission === 'granted') $('on').textContent = 'Connect alerts again';
 </script></body></html>
