@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Home Cam</title><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#10122b">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#10122b;color:#fff;font:17px/1.5 -apple-system,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;padding:32px 22px;text-align:center}
+main{max-width:360px;width:100%}img{width:96px;border-radius:22px}h1{font-size:28px;margin:18px 0 6px}p{color:#c9cbea;margin:0 0 22px}
+button{display:block;width:100%;font:600 17px -apple-system,system-ui,sans-serif;color:#fff;background:#5b4bd6;border:0;border-radius:18px;padding:17px;margin-top:12px}button.quiet{background:#ffffff1f}
+ol{text-align:left;padding-left:24px;color:#fff}li{margin:10px 0}[hidden]{display:none}#msg{color:#ffd9a0;min-height:26px;margin-top:16px}
+</style></head><body><main><img src="icon-180.png" alt=""><h1>Home Cam</h1>
+<section id="add" hidden><p>Add this page to your home screen first.</p><ol><li>Tap <b>Share</b> in Safari</li><li>Tap <b>Add to Home Screen</b></li><li>Open <b>Home Cam</b> from the new icon</li></ol></section>
+<section id="app" hidden><p>Alerts arrive anywhere. The live camera opens on home Wi-Fi only.</p>
+<button id="see">Open live camera</button><button id="on" class="quiet">Turn on alerts</button></section>
+<div id="msg" role="status"></div></main>
+<script>
+const CAM = 'http://galaxy-s8.home:8080/', KEY = 'BHiROYSOVaqJs1YL4Ka7ac1sPrJnJq-syEeIye84L7LGj8jtLjvNR4C-pGkcnhW6INAZJZls2Y9FKQWRTjMxKAM';
+const $ = i => document.getElementById(i), bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const can = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+$(can ? 'app' : 'add').hidden = false;
+if (can) navigator.serviceWorker.register('sw.js');
+$('see').onclick = () => { location.href = CAM; };
+$('on').onclick = async () => {
+  try {
+    if (await Notification.requestPermission() !== 'granted') { $('msg').textContent = 'Alerts are blocked. Allow them in Settings, Notifications, Home Cam.'; return; }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    const same = sub && sub.options.applicationServerKey && String(new Uint8Array(sub.options.applicationServerKey)) === String(bytes(KEY));
+    if (sub && !same) { await sub.unsubscribe(); sub = null; }
+    sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(KEY) });
+    $('msg').textContent = 'Now finish on the camera page.';
+    // Handed straight to the camera at home: the part after # is never sent to any website.
+    location.href = CAM + '#sub=' + btoa(JSON.stringify(sub)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  } catch (e) { $('msg').textContent = 'Could not turn on alerts: ' + e.message; }
+};
+if (can && Notification.permission === 'granted') $('on').textContent = 'Connect alerts again';
+</script></body></html>
